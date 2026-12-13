@@ -36,6 +36,9 @@ end
         handles.hinstance.null?.should be_false
         handles.vulkan_extensions.should contain "VK_KHR_win32_surface"
 
+        window.dark_appearance = true
+        window.dark_appearance = false
+        window.closed?.should be_false
         window.title = "Renamed Win32"
         window.cursor = Garnet::Input::Cursor::Hand
         window.cursor = Garnet::Input::Cursor::Arrow

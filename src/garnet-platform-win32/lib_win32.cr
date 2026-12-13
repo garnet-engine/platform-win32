@@ -5,6 +5,7 @@
 @[Link("shell32")]
 @[Link("kernel32")]
 @[Link("opengl32")]
+@[Link("dwmapi")]
 lib LibGarnetWin32
   alias HWND = Void*
   alias HINSTANCE = Void*
@@ -36,6 +37,13 @@ lib LibGarnetWin32
     top : Int32
     right : Int32
     bottom : Int32
+  end
+
+  struct MARGINS
+    left_width : Int32
+    right_width : Int32
+    top_height : Int32
+    bottom_height : Int32
   end
 
   struct MSG
@@ -106,6 +114,12 @@ lib LibGarnetWin32
   fun destroy_window = DestroyWindow(hwnd : HWND) : BOOL
   fun def_window_proc_w = DefWindowProcW(hwnd : HWND, msg : UINT, w_param : WPARAM, l_param : LPARAM) : LRESULT
   fun show_window = ShowWindow(hwnd : HWND, cmd : Int32) : BOOL
+  fun is_zoomed = IsZoomed(hwnd : HWND) : BOOL
+  fun set_window_pos = SetWindowPos(hwnd : HWND, insert_after : HWND, x : Int32, y : Int32, cx : Int32, cy : Int32, flags : UINT) : BOOL
+  fun send_message_w = SendMessageW(hwnd : HWND, msg : UINT, w_param : WPARAM, l_param : LPARAM) : LRESULT
+  fun release_capture = ReleaseCapture : BOOL
+  fun dwm_set_window_attribute = DwmSetWindowAttribute(hwnd : HWND, attr : DWORD, val : Void*, size : DWORD) : Int32
+  fun dwm_extend_frame_into_client_area = DwmExtendFrameIntoClientArea(hwnd : HWND, margins : MARGINS*) : Int32
   fun set_window_text_w = SetWindowTextW(hwnd : HWND, text : UInt16*) : BOOL
   fun get_client_rect = GetClientRect(hwnd : HWND, rect : RECT*) : BOOL
   fun adjust_window_rect_ex = AdjustWindowRectEx(rect : RECT*, style : DWORD, menu : BOOL, ex_style : DWORD) : BOOL

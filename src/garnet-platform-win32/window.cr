@@ -6,23 +6,34 @@ module Garnet::Platform
   class Win32Window < Window
     private alias W = LibGarnetWin32
 
-    CS_OWNDC         =      0x0020_u32
-    WS_OVERLAPPED    = 0x0000_0000_u32
-    WS_CAPTION       = 0x00C0_0000_u32
-    WS_SYSMENU       = 0x0008_0000_u32
-    WS_THICKFRAME    = 0x0004_0000_u32
-    WS_MINIMIZEBOX   = 0x0002_0000_u32
-    WS_MAXIMIZEBOX   = 0x0001_0000_u32
-    SW_HIDE          =               0
-    SW_SHOW          =               5
-    PM_REMOVE        =      0x0001_u32
-    QS_ALLINPUT      =      0x04FF_u32
-    TME_LEAVE        = 0x0000_0002_u32
-    CF_UNICODETEXT   =          13_u32
-    GMEM_MOVEABLE    =      0x0002_u32
-    CW_USEDEFAULT    = -0x80000000_i32
-    WHEEL_DELTA      =       120.0_f32
-    DPI_AWARENESS_V2 =          -4_i64
+    CS_OWNDC                      =      0x0020_u32
+    WS_OVERLAPPED                 = 0x0000_0000_u32
+    WS_CAPTION                    = 0x00C0_0000_u32
+    WS_SYSMENU                    = 0x0008_0000_u32
+    WS_THICKFRAME                 = 0x0004_0000_u32
+    WS_MINIMIZEBOX                = 0x0002_0000_u32
+    WS_MAXIMIZEBOX                = 0x0001_0000_u32
+    SW_HIDE                       =               0
+    SW_MAXIMIZE                   =               3
+    SW_SHOW                       =               5
+    SW_MINIMIZE                   =               6
+    SW_RESTORE                    =               9
+    SWP_NOSIZE                    =      0x0001_u32
+    SWP_NOMOVE                    =      0x0002_u32
+    SWP_NOZORDER                  =      0x0004_u32
+    SWP_FRAMECHANGED              =      0x0020_u32
+    DWMWA_USE_IMMERSIVE_DARK_MODE =          20_u32
+    HTCAPTION                     =           2_u64
+    WM_NCCALCSIZE                 =      0x0083_u32
+    WM_NCLBUTTONDOWN              =      0x00A1_u32
+    PM_REMOVE                     =      0x0001_u32
+    QS_ALLINPUT                   =      0x04FF_u32
+    TME_LEAVE                     = 0x0000_0002_u32
+    CF_UNICODETEXT                =          13_u32
+    GMEM_MOVEABLE                 =      0x0002_u32
+    CW_USEDEFAULT                 = -0x80000000_i32
+    WHEEL_DELTA                   =       120.0_f32
+    DPI_AWARENESS_V2              =          -4_i64
 
     WM_SIZE        = 0x0005_u32
     WM_SETFOCUS    = 0x0007_u32
@@ -74,9 +85,11 @@ module Garnet::Platform
     @high_surrogate : UInt16 = 0_u16
     @close_requested = false
     @closed = false
+    @unified_titlebar = false
     @events = Deque(WindowEvent).new
 
     def initialize(options : WindowOptions)
+      @unified_titlebar = options.unified_titlebar
       @hinstance = W.get_module_handle_w(Pointer(UInt16).null)
       W.set_process_dpi_awareness_context(DPI_AWARENESS_V2)
       register_window_class(@hinstance)
@@ -98,6 +111,14 @@ module Garnet::Platform
       W.drag_accept_files(@hwnd, 1)
 
       begin
+        if @unified_titlebar
+          margins = W::MARGINS.new(left_width: 0, right_width: 0, top_height: 1, bottom_height: 0)
+          W.dwm_extend_frame_into_client_area(@hwnd, pointerof(margins))
+          W.set_window_pos(@hwnd, Pointer(Void).null, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED)
+        end
+        if !(dark = options.dark_appearance).nil?
+          self.dark_appearance = dark
+        end
         setup_opengl(options.vsync) if options.graphics_api.open_gl?
         W.show_window(@hwnd, options.visible ? SW_SHOW : SW_HIDE)
       rescue ex
@@ -255,6 +276,30 @@ module Garnet::Platform
       )
     end
 
+    def dark_appearance=(dark : Bool) : Bool
+      unless @closed || @hwnd.null?
+        val = dark ? 1_i32 : 0_i32
+        W.dwm_set_window_attribute(@hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, pointerof(val).as(Void*), 4_u32)
+      end
+      dark
+    end
+
+    def toggle_maximize : Nil
+      return if @closed || @hwnd.null?
+      W.show_window(@hwnd, W.is_zoomed(@hwnd) != 0 ? SW_RESTORE : SW_MAXIMIZE)
+    end
+
+    def minimize : Nil
+      return if @closed || @hwnd.null?
+      W.show_window(@hwnd, SW_MINIMIZE)
+    end
+
+    def begin_drag : Nil
+      return if @closed || @hwnd.null?
+      W.release_capture
+      W.send_message_w(@hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0_i64)
+    end
+
     def make_gl_context_current : Nil
       raise UnsupportedError.new("Win32 window has no OpenGL context") if @hglrc.null? || @hdc.null?
       raise Error.new("wglMakeCurrent failed") if W.wgl_make_current(@hdc, @hglrc) == 0
@@ -302,6 +347,9 @@ module Garnet::Platform
 
     protected def handle_message(msg : UInt32, w_param : UInt64, l_param : Int64) : Int64?
       case msg
+      when WM_NCCALCSIZE
+        return 0_i64 if @unified_titlebar && w_param != 0_u64
+        nil
       when WM_CLOSE
         @close_requested = true
         @events << WindowEvent.close_requested
